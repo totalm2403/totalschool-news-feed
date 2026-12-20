@@ -34,8 +34,16 @@ jobs:
             [ -e "$f" ] && git add "$f"
           done
           git diff --cached --quiet || git commit -m "chore: 홈페이지 최신 뉴스 자동 갱신 ($(TZ=Asia/Seoul date +%Y-%m-%d))"
+          pushed=0
           for i in 1 2 3; do
-            git pull --rebase --autostash && git push && break
-            git rebase --abort 2>/dev/null || true
+            if git pull --rebase --autostash; then
+              if git push; then pushed=1; break; fi
+            else
+              git rebase --abort 2>/dev/null || true
+            fi
             sleep 8
           done
+          if [ "$pushed" != "1" ]; then
+            echo "::error::자동 커밋 푸시 실패 (원격 반영 안 됨)"
+            exit 1
+          fi
