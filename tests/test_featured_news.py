@@ -75,6 +75,28 @@ class TestFeaturedNews(unittest.TestCase):
         self.assertEqual(f["total"], 3)
         self.assertEqual(f["counts"]["safety"], 3)
 
+    def test_change_designation_clears_previous_flag(self):
+        f = base()
+        b.apply_featured(f, {"article_id": "a1"}, None)
+        b.apply_featured(f, {"article_id": "a2"}, f)
+        self.assertEqual(f["featured_article_id"], "a2")
+        self.assertFalse(next(a for a in f["articles"] if a["id"] == "a1").get("featured", False))
+        self.assertTrue(next(a for a in f["articles"] if a["id"] == "a2").get("featured"))
+
+    def test_feed_status_failure_preserves_last_success(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            b.update_feed_status(out, status="success", feeds={"cert": {"total": 1}})
+            first = json.loads((out / "status.json").read_text(encoding="utf-8"))
+            b.update_feed_status(out, status="failed", error="RuntimeError: network down")
+            second = json.loads((out / "status.json").read_text(encoding="utf-8"))
+            self.assertEqual(second["status"], "failed")
+            self.assertIn("network down", second["last_error"])
+            self.assertEqual(second["last_success_at"], first["last_success_at"])
+            self.assertEqual(second["feeds"], {"cert": {"total": 1}})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

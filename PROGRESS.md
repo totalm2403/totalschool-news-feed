@@ -16,9 +16,12 @@
 - `README.md` 갱신, `tests/test_featured_news.py` 추가
 
 ## 테스트
-- `tests/test_featured_news.py`: 6개 케이스 통과(자동/수동 id/수동 제목/미변경 유지/미발견 시 기존 유지+오류/이전 피드 기사 보존 편입).
-- 실제 스크립트 임시 폴더 실행: 인증홈 40건(`calendar`/`public`/`safety`/`school` 각 10), 케어홈 51건(8개 분류), `status.json` 기록 확인. (일부 외부 소스 HTTP 429 경고는 기존 동작과 동일하게 수집 지속)
+- `tests/test_featured_news.py`: 8개 케이스 통과(자동/수동 id/수동 제목/미변경 유지/미발견 시 기존 유지+오류/이전 피드 기사 보존 편입/대표 변경 시 이전 지정 해제/실패 시 마지막 성공 보존).
+- 워크플로 YAML 파싱 검증: pipeline 8개 + news-feed `update-news.yml` 정상(`jobs` 키 확인). Git push 재시도 3회로 보강.
+- 실제 스크립트 임시 폴더 실행: 인증홈 40건(`calendar`/`public`/`safety`/`school` 각 10), 케어홈 51건(8개 분류 + 고정 법령 5건), `status.json` 기록 확인. (일부 외부 소스 HTTP 429 경고는 기존 동작과 동일하게 수집 지속)
+- **홈페이지 호환성 확인(읽기 전용)**: `totalschool-biz-v9/pages/site-app.js`는 `cert_news.json`, `totalcare-v15-2/pages/site-app.js`는 `care_news.json`의 `articles` 배열만 소비(id `cert-`/`care-`/`pin-law-` 접두사 제외 필터, 필수 필드 `id·category·title·published_at·source·source_url·summary·body·kind` 유지). 추가 키 `featured_article_id`·`featured`·기사 `featured`는 하위 호환(무시됨). `status.json`·`featured_news.json`은 신규 파일로 기존 소비 코드 영향 없음.
 
 ## 미완료 / 참고
 - 운영 홈페이지(`totalschool-biz-v9`, `totalcare-v15-2`)는 수정·배포하지 않음. `main` 병합·운영 반영은 대표가 직접.
-- 대표뉴스 수동 지정은 `featured_news.json`에 값 입력 후 다음 갱신(또는 workflow_dispatch) 시 반영됨.
+- 대표뉴스 수동 지정은 `featured_news.json`에 값 입력 후 다음 갱신 시 반영됨.
+- `update-news.yml`은 `dev/ts-oc-01-integration`에만 있고 `main`에는 없어 GitHub Actions API `workflow_dispatch`가 404(워크플로는 기본 브랜치에 있어야 등록됨). `main` 병합 후 매일 07:50 KST 스케줄·수동 실행이 활성화됨 — 병합 전까지는 로컬/회사 PC 실행으로 갱신 가능.

@@ -34,5 +34,8 @@ jobs:
             [ -e "$f" ] && git add "$f"
           done
           git diff --cached --quiet || git commit -m "chore: 홈페이지 최신 뉴스 자동 갱신 ($(TZ=Asia/Seoul date +%Y-%m-%d))"
-          git pull --rebase --autostash || true
-          git push || true
+          for i in 1 2 3; do
+            git pull --rebase --autostash && git push && break
+            git rebase --abort 2>/dev/null || true
+            sleep 8
+          done
