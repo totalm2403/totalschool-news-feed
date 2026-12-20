@@ -83,6 +83,41 @@ class TestFeaturedNews(unittest.TestCase):
         self.assertFalse(next(a for a in f["articles"] if a["id"] == "a1").get("featured", False))
         self.assertTrue(next(a for a in f["articles"] if a["id"] == "a2").get("featured"))
 
+    def test_set_featured_cli_validates_and_preserves_other_site(self):
+        import json
+        import subprocess
+        import tempfile
+        repo = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            feed = {"articles": [
+                {"id": "cert-safety-1", "title": "학교 안전점검 기사", "category": "safety", "published_at": "2026-12-20"},
+                {"id": "cert-safety-2", "title": "두 번째 기사", "category": "safety", "published_at": "2026-12-19"},
+            ]}
+            (out / "cert_news.json").write_text(json.dumps(feed, ensure_ascii=False), encoding="utf-8")
+            (out / "care_news.json").write_text(json.dumps({"articles": [
+                {"id": "care-hvac-1", "title": "냉난방기 청소 기사", "category": "hvac", "published_at": "2026-12-20"},
+            ]}, ensure_ascii=False), encoding="utf-8")
+            (out / "featured_news.json").write_text(json.dumps({
+                "cert": {"article_id": "", "title": "", "designated_at": "", "designated_by": ""},
+                "care": {"article_id": "", "title": "", "designated_at": "", "designated_by": ""},
+            }, ensure_ascii=False), encoding="utf-8")
+            script = str(repo / "scripts" / "set_featured_news.py")
+            r1 = subprocess.run([sys.executable, "-X", "utf8", script, "--dir", td, "set", "--site", "cert", "--id", "cert-safety-1", "--by", "대표"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            r2 = subprocess.run([sys.executable, "-X", "utf8", script, "--dir", td, "set", "--site", "care", "--title", "냉난방기 청소"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            cfg = json.loads((out / "featured_news.json").read_text(encoding="utf-8"))
+            self.assertEqual(cfg["cert"]["article_id"], "cert-safety-1")
+            self.assertEqual(cfg["care"]["article_id"], "care-hvac-1")
+            self.assertTrue(cfg["cert"]["designated_at"].endswith("+09:00"))
+            # 없는 id는 실패하고 기존 지정을 바꾸지 않는다
+            r3 = subprocess.run([sys.executable, "-X", "utf8", script, "--dir", td, "set", "--site", "cert", "--id", "cert-nope"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r3.returncode, 2)
+            cfg2 = json.loads((out / "featured_news.json").read_text(encoding="utf-8"))
+            self.assertEqual(cfg2["cert"]["article_id"], "cert-safety-1")
+
+
     def test_feed_status_failure_preserves_last_success(self):
         import json
         import tempfile

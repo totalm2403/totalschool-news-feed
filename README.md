@@ -30,6 +30,19 @@
 - 출력 피드에는 `featured_article_id`, `featured`(`article_id`, `title`, `category`, `source`=`manual`|`preserved`|`auto`, `designation_error`)가 추가되며 해당 기사에 `featured: true`가 표시됩니다.
 - 운영 홈페이지(`totalschool-biz-v9`, `totalcare-v15-2`) 코드는 수정하지 않으며, `main` 브랜치 병합·운영 반영은 대표가 직접 진행합니다.
 
+### 대표뉴스 지정 도우미 (`scripts/set_featured_news.py`)
+
+```bash
+python scripts/set_featured_news.py show                                  # 현재 지정 + 피드 반영 상태
+python scripts/set_featured_news.py candidates --site cert                # 지정 가능 기사 목록(article_id 확인)
+python scripts/set_featured_news.py set --site cert --id cert-safety-xxxx --by 대표
+python scripts/set_featured_news.py set --site care --title "기사 제목 일부/전체" --by 대표
+python scripts/set_featured_news.py clear --site cert                     # 지정 해제(다음 갱신 때 직전 대표 유지)
+```
+
+- 현재 피드에 존재하는 기사만 지정할 수 있으며, 쓰기는 원자적이고 다른 사이트(cert/care) 지정은 보존합니다.
+- 지정 후 다음 뉴스 갱신(또는 수동 실행) 시 `manual` 대표뉴스로 반영됩니다.
+
 ## 테스트
 
 ```bash
