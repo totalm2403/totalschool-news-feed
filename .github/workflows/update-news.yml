@@ -1,0 +1,38 @@
+name: 홈페이지 뉴스 자동 갱신
+
+on:
+  schedule:
+    - cron: "50 22 * * *"   # UTC 22:50 = 매일 오전 07:50 KST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: homepage-news-feed
+  cancel-in-progress: false
+
+jobs:
+  update-news:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 인증홈·케어홈 타깃 뉴스 자동 수집 및 갱신
+        run: python scripts/build_homepage_news.py .
+
+      - name: 변경사항 자동 반영
+        if: always()
+        run: |
+          git config user.name "totalschool-news-bot"
+          git config user.email "bot@totalschool.local"
+          for f in cert_news.json care_news.json status.json; do
+            [ -e "$f" ] && git add "$f"
+          done
+          git diff --cached --quiet || git commit -m "chore: 홈페이지 최신 뉴스 자동 갱신 ($(TZ=Asia/Seoul date +%Y-%m-%d))"
+          git pull --rebase --autostash || true
+          git push || true

@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "updated_at": "2026-12-20T00:00:00+09:00",
+  "note": "대표뉴스 지정 파일. cert/care 의 article_id(권장) 또는 title 을 입력하면 다음 자동 갱신 때 해당 기사가 대표뉴스로 지정됩니다. 비워두거나 변경하지 않으면 기존 대표뉴스가 그대로 유지됩니다. 운영 홈페이지 반영은 대표가 직접 진행합니다.",
+  "cert": {
+    "article_id": "",
+    "title": "",
+    "designated_at": "",
+    "designated_by": ""
+  },
+  "care": {
+    "article_id": "",
+    "title": "",
+    "designated_at": "",
+    "designated_by": ""
+  }
+}

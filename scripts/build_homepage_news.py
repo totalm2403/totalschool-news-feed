@@ -425,6 +425,123 @@ def collect_feed(
     }
 
 
+def _load_json_file(path: Path, default):
+    try:
+        if path.is_file():
+            return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return default
+
+
+def apply_featured(feed: dict, designation: dict | None, prev_feed: dict | None) -> dict:
+    """대표뉴스 지정 규격 적용.
+    - featured_news.json 에 article_id(또는 title)가 있으면 해당 기사를 대표뉴스로 지정
+    - 지정이 없거나 찾지 못하면 기존 대표뉴스(feed.featured_article_id)를 유지
+    - 기존 대표뉴스도 없으면 최신 1건을 자동 대표로 지정
+    """
+    articles: list[dict] = feed.setdefault("articles", [])
+    prev_feed = prev_feed or {}
+    designation = designation or {}
+    prev_articles = prev_feed.get("articles", []) or []
+    prev_featured_id = prev_feed.get("featured_article_id") or ""
+    d_id = (designation.get("article_id") or "").strip()
+    d_title = (designation.get("title") or "").strip()
+
+    def _find(pool: list[dict], target_id: str, target_title: str):
+        if target_id:
+            for a in pool:
+                if a.get("id") == target_id:
+                    return a
+        if target_title:
+            nk = norm_key(target_title)
+            for a in pool:
+                if norm_key(a.get("title", "")) == nk:
+                    return a
+        return None
+
+    def _append_preserved(a: dict):
+        a = dict(a)
+        articles.append(a)
+        feed["total"] = len(articles)
+        cat = a.get("category")
+        if cat:
+            feed.setdefault("counts", {})[cat] = feed.get("counts", {}).get(cat, 0) + 1
+        return a
+
+    chosen = None
+    source = "auto"
+    err = None
+    if d_id or d_title:
+        chosen = _find(articles, d_id, d_title)
+        if chosen is not None:
+            source = "manual"
+        else:
+            prev_hit = _find(prev_articles, d_id, d_title)
+            if prev_hit is not None:
+                chosen = _append_preserved(prev_hit)
+                source = "manual"
+            else:
+                err = "지정한 대표뉴스를 현재·이전 피드에서 찾지 못해 기존 대표뉴스를 유지했습니다."
+
+    if chosen is None and prev_featured_id:
+        hit = _find(articles, prev_featured_id, "")
+        if hit is not None:
+            chosen = hit
+            source = "preserved"
+        else:
+            prev_hit = _find(prev_articles, prev_featured_id, "")
+            if prev_hit is not None:
+                chosen = _append_preserved(prev_hit)
+                source = "preserved"
+
+    if chosen is None:
+        chosen = articles[0] if articles else None
+        source = "auto"
+
+    for a in articles:
+        a.pop("featured", None)
+    if chosen is not None:
+        chosen["featured"] = True
+        feed["featured_article_id"] = chosen.get("id")
+        feed["featured"] = {
+            "article_id": chosen.get("id"),
+            "title": chosen.get("title"),
+            "category": chosen.get("category"),
+            "source": source,  # manual | preserved | auto
+            "designated_at": designation.get("designated_at", ""),
+            "designated_by": designation.get("designated_by", ""),
+            "designation_error": err,
+            "updated_at": feed.get("updated_at"),
+        }
+    else:
+        feed["featured_article_id"] = None
+        feed["featured"] = None
+    return feed
+
+
+def _atomic_write_text(path: Path, text: str):
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def update_feed_status(out_dir: Path, *, status: str, error: str | None = None,
+                       feeds: dict | None = None):
+    sp = out_dir / "status.json"
+    prev = _load_json_file(sp, {})
+    ts = now_kst().isoformat(timespec="seconds")
+    data = {
+        "schema_version": "1.0",
+        "status": status,
+        "last_attempt_at": ts,
+        "last_success_at": ts if status == "success" else prev.get("last_success_at"),
+        "last_error": error,
+        "feeds": feeds if feeds is not None else prev.get("feeds", {}),
+    }
+    _atomic_write_text(sp, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -433,16 +550,39 @@ def main():
 
     cert_path = out_dir / "cert_news.json"
     care_path = out_dir / "care_news.json"
+    featured_cfg = _load_json_file(out_dir / "featured_news.json", {})
+    prev_cert = _load_json_file(cert_path, {})
+    prev_care = _load_json_file(care_path, {})
 
-    print("[1/2] 인증홈(totalschool.biz) 타깃 뉴스 수집 중...")
-    cert_feed = collect_feed("cert", CERT_QUERIES, CERT_CHECKPOINTS, per_cat_limit=10, existing_path=cert_path)
-    cert_path.write_text(json.dumps(cert_feed, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"  -> 완료: 총 {cert_feed['total']}건 | 분류별: {cert_feed['counts']}")
+    try:
+        print("[1/2] 인증홈(totalschool.biz) 타깃 뉴스 수집 중...")
+        cert_feed = collect_feed("cert", CERT_QUERIES, CERT_CHECKPOINTS, per_cat_limit=10, existing_path=cert_path)
+        cert_feed = apply_featured(cert_feed, featured_cfg.get("cert"), prev_cert)
+        print(f"  -> 완료: 총 {cert_feed['total']}건 | 분류별: {cert_feed['counts']} | 대표={cert_feed['featured_article_id']}")
 
-    print("[2/2] 케어홈(totalschool.co.kr) 타깃 뉴스 수집 중...")
-    care_feed = collect_feed("care", CARE_QUERIES, CARE_CHECKPOINTS, per_cat_limit=7, existing_path=care_path, pinned=CARE_PINNED_LAWS)
-    care_path.write_text(json.dumps(care_feed, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"  -> 완료: 총 {care_feed['total']}건 | 분류별: {care_feed['counts']}")
+        print("[2/2] 케어홈(totalschool.co.kr) 타깃 뉴스 수집 중...")
+        care_feed = collect_feed("care", CARE_QUERIES, CARE_CHECKPOINTS, per_cat_limit=7, existing_path=care_path, pinned=CARE_PINNED_LAWS)
+        care_feed = apply_featured(care_feed, featured_cfg.get("care"), prev_care)
+        print(f"  -> 완료: 총 {care_feed['total']}건 | 분류별: {care_feed['counts']} | 대표={care_feed['featured_article_id']}")
+
+        _atomic_write_text(cert_path, json.dumps(cert_feed, ensure_ascii=False, indent=2) + "\n")
+        _atomic_write_text(care_path, json.dumps(care_feed, ensure_ascii=False, indent=2) + "\n")
+        update_feed_status(out_dir, status="success", error=None, feeds={
+            "cert": {
+                "updated_at": cert_feed.get("updated_at"), "total": cert_feed.get("total"),
+                "counts": cert_feed.get("counts"), "featured_article_id": cert_feed.get("featured_article_id"),
+                "featured": cert_feed.get("featured"),
+            },
+            "care": {
+                "updated_at": care_feed.get("updated_at"), "total": care_feed.get("total"),
+                "counts": care_feed.get("counts"), "featured_article_id": care_feed.get("featured_article_id"),
+                "featured": care_feed.get("featured"),
+            },
+        })
+    except Exception as exc:  # noqa: BLE001
+        update_feed_status(out_dir, status="failed", error=f"{type(exc).__name__}: {exc}")
+        print(f"[error] 홈페이지 뉴스 피드 갱신 실패: {exc}", file=sys.stderr)
+        raise
 
     print("\n=== 인증홈 최신 6건 미리보기 ===")
     for a in cert_feed["articles"][:6]:
